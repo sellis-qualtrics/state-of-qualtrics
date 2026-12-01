@@ -123,8 +123,11 @@
   //  - Intercept Event Tracking: window._qsie.push('eventName') (counts stored per visitor)
   function qualtricsEvent(key) {
     try { document.dispatchEvent(new CustomEvent(key, { bubbles: true })); } catch (e) {}
-    window._qsie = window._qsie || [];
-    window._qsie.push(key);
+    // Intercept Event Tracking: only meaningful keys (keeps Qualtrics' event cookie small)
+    if (/^sq-(submit-|blocked-|search-noresults|jobsearch-noresults|refund-|sessionexpired|friction-F)/.test(key)) {
+      window._qsie = window._qsie || [];
+      window._qsie.push(key);
+    }
     SQ.log("qualtrics event:", key);
   }
   SQ.qualtricsEvent = qualtricsEvent;

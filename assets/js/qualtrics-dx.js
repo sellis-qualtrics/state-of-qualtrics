@@ -18,7 +18,11 @@ window.SQ_DX_CONFIG = {
 
   // Only these changes trigger a re-check. Each re-check reloads the Qualtrics code, which
   // session replay can count as an extra page view, so keep this list to what your intercepts use.
-  refreshOn: ["formStatus", "formSubmit", "errorCount", "formBlocked", "searchResultsCount", "jobResultsCount", "refundLookupResult"]
+  refreshOn: ["formStatus", "formSubmit", "errorCount", "formBlocked", "searchResultsCount", "jobResultsCount", "refundLookupResult"],
+
+  // Safety net: re-check intercepts once, a few seconds after each page finishes loading.
+  // Turn on if intercepts sometimes only appear after a manual refresh. (Test first with ?sqrecheck=1)
+  recheckAfterLoad: false
 };
 
 /* --------------------------------------------------------------------------
@@ -79,7 +83,12 @@ try{(new g("https://zn2wugdyrudvhgffw-qdemo.siteintercept.qualtrics.com/SIE/?Q_Z
   function markReady(source) {
     if (ready || readyScheduled) return;
     readyScheduled = true;
-    setTimeout(function () { ready = true; log("dx ready (" + source + ")"); if (pending) schedule(0); }, GRACE_MS);
+    setTimeout(function () {
+      ready = true; log("dx ready (" + source + ")");
+      var testParam = /[?&]sqrecheck=1/.test(location.search);
+      if (cfg.recheckAfterLoad || testParam) { pending = (pending ? pending + "," : "") + "afterLoad"; }
+      if (pending) schedule(0);
+    }, GRACE_MS);
   }
   window.addEventListener("qsi_js_loaded", function () { markReady("qsi_js_loaded"); });
   // Fallback if the event isn't fired: poll for the API for up to 30 s
@@ -134,6 +143,12 @@ try{(new g("https://zn2wugdyrudvhgffw-qdemo.siteintercept.qualtrics.com/SIE/?Q_Z
     isReady: function () { return ready; },
     isSurveyOpen: surveyOpen,
     // Ask for intercepts to be re-evaluated after an in-page state change.
+    // Re-check now, regardless of the refreshOn list (used after back/forward navigation)
+    forceRefresh: function (reason) {
+      if (!qsiPresent()) return;
+      pending = (pending ? pending + "," : "") + (reason || "force");
+      schedule(ready ? 300 : DEBOUNCE_MS);
+    },
     refresh: function (reason) {
       if (!cfg.refreshOnStateChange) return;
       var allowed = cfg.refreshOn || [];
@@ -144,4 +159,10 @@ try{(new g("https://zn2wugdyrudvhgffw-qdemo.siteintercept.qualtrics.com/SIE/?Q_Z
       schedule(DEBOUNCE_MS);
     }
   };
+
+  // Back/forward navigation: browsers can restore a page from memory without re-running scripts,
+  // which leaves Qualtrics in its "page left" state. Re-check intercepts when that happens.
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted) { log("dx: page restored from back/forward cache"); ready = true; SQ.dx.forceRefresh("pageshow"); }
+  });
 })();
